@@ -1,0 +1,147 @@
+<!-- =======================================================
+     COPY ĐOẠN NÀY DÁN VÀO BLOGGER (CHẾ ĐỘ HTML VIEW)
+======================================================== -->
+
+<!-- Thư viện -->
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+
+<style>
+  /* CSS Tùy chỉnh */
+  .post-body, .entry-content { width: 100% !important; max-width: 100% !important; padding: 0 !important; }
+  .custom-scroll::-webkit-scrollbar { width: 6px; }
+  .custom-scroll::-webkit-scrollbar-track { background: #f1f1f1; }
+  .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+  .loader-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,0.8); z-index: 50; display: flex; justify-content: center; align-items: center; }
+  #task-app { background-color: #f8fafc; min-height: 600px; border: 1px solid #e2e8f0; border-radius: 8px; font-family: sans-serif; position: relative; }
+  input, select, textarea { outline: none; }
+</style>
+
+<div id="task-app">
+  <!-- Loading -->
+  <div v-if="loading" class="loader-overlay">
+    <div class="text-indigo-600 font-bold text-lg"><i class="fa-solid fa-circle-notch fa-spin mr-2"></i> Đang tải dữ liệu...</div>
+  </div>
+
+  <!-- Header -->
+  <div class="bg-white p-4 border-b flex justify-between items-center rounded-t-lg">
+    <h2 class="text-xl font-bold text-gray-800 m-0"><i class="fa-solid fa-list-check text-indigo-600 mr-2"></i>Task Manager</h2>
+    <button @click="openModal()" class="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700 font-bold shadow border-none cursor-pointer"><i class="fa-solid fa-plus"></i> Thêm</button>
+  </div>
+
+  <!-- Toolbar -->
+  <div class="p-4 flex gap-3 flex-wrap bg-gray-50 border-b">
+    <input v-model="searchQuery" placeholder="Tìm kiếm..." class="flex-grow p-2 border rounded focus:ring-2 focus:ring-indigo-400">
+    <select v-model="filterPriority" class="p-2 border rounded"><option value="All">Tất cả ưu tiên</option><option value="High">Cao</option><option value="Normal">Bình thường</option><option value="Low">Thấp</option></select>
+  </div>
+
+  <!-- Board -->
+  <div class="p-4 overflow-x-auto">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 min-w-[600px]">
+      <div v-for="status in ['Pending', 'In Progress', 'Done']" :key="status" class="bg-gray-100 p-3 rounded-lg border flex flex-col h-[500px]">
+        <div class="flex justify-between font-bold text-gray-700 mb-3 px-1">
+          <span>{{ status }}</span>
+          <span class="bg-white px-2 rounded text-sm border">{{ filteredTasks.filter(t => t.status === status).length }}</span>
+        </div>
+        <div :id="status" class="kanban-col flex-grow overflow-y-auto custom-scroll space-y-3 p-1">
+          <div v-for="task in filteredTasks.filter(t => t.status === status)" :key="task.id" :data-id="task.id" @click="openModal(task)" class="bg-white p-3 rounded shadow-sm border cursor-pointer hover:shadow-md transition relative group">
+            <span :class="priorityClass(task.priority)" class="text-[10px] uppercase font-bold px-2 py-0.5 rounded border mb-2 inline-block">{{ task.priority }}</span>
+            <h4 class="font-bold text-gray-800 text-sm m-0 leading-tight mb-1">{{ task.title }}</h4>
+            <p class="text-xs text-gray-500 line-clamp-2 m-0">{{ task.description }}</p>
+            <div class="mt-2 pt-2 border-t flex justify-between text-xs text-gray-400"><span>{{ task.dueDate }}</span><i v-if="task.syncCalendar" class="fa-solid fa-calendar-check text-indigo-500"></i></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div v-if="showModal" class="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
+      <div class="p-4 border-b flex justify-between items-center bg-gray-50 rounded-t-lg"><h3 class="font-bold text-lg m-0">{{ isEditing ? 'Sửa' : 'Thêm' }}</h3><button @click="showModal = false" class="text-gray-400 hover:text-red-500 border-none bg-transparent cursor-pointer text-xl">&times;</button></div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div><label class="block text-xs font-bold text-gray-600 mb-1">TIÊU ĐỀ</label><input v-model="form.title" class="w-full p-2 border rounded font-bold focus:border-indigo-500"></div>
+        <div class="grid grid-cols-2 gap-4">
+          <div><label class="block text-xs font-bold text-gray-600 mb-1">HẠN CHÓT</label><input type="date" v-model="form.dueDate" class="w-full p-2 border rounded"></div>
+          <div><label class="block text-xs font-bold text-gray-600 mb-1">ƯU TIÊN</label><select v-model="form.priority" class="w-full p-2 border rounded"><option value="Low">Thấp</option><option value="Normal">Bình thường</option><option value="High">Cao</option></select></div>
+        </div>
+        <div><label class="block text-xs font-bold text-gray-600 mb-1">MÔ TẢ</label><textarea v-model="form.description" rows="5" class="w-full p-2 border rounded"></textarea></div>
+        <div class="flex items-center"><input type="checkbox" v-model="form.syncCalendar" id="sync" class="mr-2"><label for="sync" class="text-sm cursor-pointer select-none">Đồng bộ Calendar</label></div>
+      </div>
+      <div class="p-4 border-t bg-gray-50 rounded-b-lg flex justify-between">
+        <button v-if="isEditing" @click="deleteTask" class="text-red-600 hover:bg-red-50 px-3 py-1 rounded text-sm font-bold border border-transparent cursor-pointer">Xóa</button><div v-else></div>
+        <div class="flex gap-2"><button @click="showModal = false" class="px-4 py-2 text-gray-600 bg-white border rounded hover:bg-gray-100 cursor-pointer">Hủy</button><button @click="saveTask" class="px-6 py-2 bg-indigo-600 text-white font-bold rounded shadow hover:bg-indigo-700 border-none cursor-pointer">Lưu</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ==========================================
+  // DÁN LINK WEB APP CỦA BẠN VÀO DÒNG DƯỚI:
+  // ==========================================
+  const API_URL = "https://script.google.com/macros/s/AKfycbx0BmyYtTOAwfuROpgrRwOoxiwZmAsGImfmv9n8rOjYGP-jI5k_EpcfDTAF3Ez6cHbE/exec"; 
+
+  const { createApp, ref, computed, onMounted, nextTick } = Vue;
+  createApp({
+    setup() {
+      const tasks = ref([]); const loading = ref(false); const showModal = ref(false); const isEditing = ref(false);
+      const searchQuery = ref(''); const filterPriority = ref('All');
+      const form = ref({ id: null, title: '', description: '', priority: 'Normal', dueDate: '', status: 'Pending', syncCalendar: false });
+
+      // Hàm gọi API Google Script
+      const callApi = async (action, data = {}) => {
+        loading.value = true;
+        try { 
+          // Dùng POST text/plain để tránh lỗi CORS Preflight
+          const response = await fetch(`${API_URL}?action=${action}`, { 
+            method: 'POST', 
+            body: JSON.stringify(data),
+            headers: { "Content-Type": "text/plain;charset=utf-8" }
+          });
+          const result = await response.json(); 
+          return result;
+        } catch (error) { 
+          console.error(error); 
+          alert("Lỗi kết nối! Kiểm tra Link API hoặc quyền truy cập 'Anyone'."); 
+          return null;
+        } finally { loading.value = false; }
+      };
+
+      const fetchTasks = async () => { const res = await callApi('read'); if(res) { tasks.value = res; initSortable(); } };
+
+      const saveTask = async () => {
+        const payload = JSON.parse(JSON.stringify(form.value));
+        if (isEditing.value) {
+          const idx = tasks.value.findIndex(t => t.id === payload.id); if (idx !== -1) tasks.value[idx] = payload;
+          showModal.value = false; await callApi('update_full', payload);
+        } else {
+          showModal.value = false; await callApi('add', payload); await fetchTasks();
+        }
+      };
+
+      const deleteTask = async () => {
+        if(!confirm("Xóa vĩnh viễn?")) return;
+        const id = form.value.id; tasks.value = tasks.value.filter(t => t.id !== id);
+        showModal.value = false; await callApi('delete', { id: id });
+      };
+
+      const initSortable = () => { nextTick(() => { document.querySelectorAll('.kanban-col').forEach(col => {
+            new Sortable(col, { group: 'kanban', animation: 150, onEnd: (evt) => {
+                const taskId = evt.item.getAttribute('data-id'); const newStatus = evt.to.id;
+                const task = tasks.value.find(t => t.id == taskId);
+                if (task && task.status !== newStatus) { task.status = newStatus;
+                  fetch(`${API_URL}?action=update_status`, { method: 'POST', body: JSON.stringify({ id: taskId, status: newStatus }), headers: {"Content-Type": "text/plain"} });
+        }}});});});};
+
+      const openModal = (task = null) => { if (task) { isEditing.value = true; form.value = JSON.parse(JSON.stringify(task)); } else { isEditing.value = false; form.value = { title: '', description: '', priority: 'Normal', dueDate: '', status: 'Pending', syncCalendar: false }; } showModal.value = true; };
+      const filteredTasks = computed(() => { return tasks.value.filter(t => { const matchSearch = t.title.toLowerCase().includes(searchQuery.value.toLowerCase()); const matchPriority = filterPriority.value === 'All' || t.priority === filterPriority.value; return matchSearch && matchPriority; }); });
+      const priorityClass = (p) => { if (p === 'High') return 'bg-red-50 text-red-600 border-red-200'; if (p === 'Normal') return 'bg-blue-50 text-blue-600 border-blue-200'; return 'bg-gray-50 text-gray-600 border-gray-200'; };
+      
+      onMounted(fetchTasks);
+      return { tasks, loading, showModal, isEditing, form, searchQuery, filterPriority, filteredTasks, openModal, saveTask, deleteTask, priorityClass };
+    }
+  }).mount('#task-app');
+</script>
